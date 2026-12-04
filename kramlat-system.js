@@ -393,3 +393,15 @@
   window.KramlatState = KramlatState;
   window.KramlatUI = KramlatUI;
 })();
+
+/* Sound stickers nav link (added to every page that has the main nav) */
+document.addEventListener('DOMContentLoaded', function () {
+  var nav = document.getElementById('kNavLinks');
+  if (!nav || nav.querySelector('a[href="sound-stickers.html"]')) return;
+  var a = document.createElement('a');
+  a.href = 'sound-stickers.html';
+  a.className = 'k-nav-link';
+  a.textContent = 'استيكرات بصوت 🔊';
+  var radio = nav.querySelector('a[href="radio.html"]');
+  nav.insertBefore(a, radio || null);
+});
