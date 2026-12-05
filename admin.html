@@ -595,15 +595,84 @@
 
   <script src="kramlat-system.js"></script>
   <script>
-    let currentHeroes = {};
+    // =================================================================
+    //  لوحة تحكم كرملات — نسخة Firebase Realtime Database
+    //  GitHub Pages موقع ثابت (مفيش سيرفر Express)، فالصفحة بتتكلم مع
+    //  نفس قاعدة Firebase اللي الموقع الحي بيقرأ منها: admin_control
+    // =================================================================
+    const RTDB_URL = 'https://karamlat-99e6e-default-rtdb.firebaseio.com';
+    const STATE_PATH = 'admin_control';
+    const AUTH_PATH = 'admin_auth/passwordHash';
+    const LEGACY_DEFAULT_PASSWORD = 'kramlat2026';
     const TOKEN_KEY = 'kramlat_admin_token';
+    const SESSION_MS = 24 * 60 * 60 * 1000;
 
-    // -------------------------------------------------------------
-    // AUTHENTICATION & PASSWORD MANAGEMENT
-    // -------------------------------------------------------------
+    let currentHeroes = {};
+    let currentAdImage = '';
+    let liveAd = null;
+
+    function rtdbUrl(path) {
+      return RTDB_URL + '/' + path + '.json';
+    }
+
+    async function rtdbGet(path) {
+      const res = await fetch(rtdbUrl(path), { cache: 'no-store' });
+      if (!res.ok) throw new Error('RTDB GET ' + path + ' -> HTTP ' + res.status);
+      return await res.json();
+    }
+
+    async function rtdbPut(path, value) {
+      const res = await fetch(rtdbUrl(path), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(value)
+      });
+      if (!res.ok) throw new Error('RTDB PUT ' + path + ' -> HTTP ' + res.status);
+      return await res.json();
+    }
+
+    async function rtdbPatch(path, value) {
+      const res = await fetch(rtdbUrl(path), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(value)
+      });
+      if (!res.ok) throw new Error('RTDB PATCH ' + path + ' -> HTTP ' + res.status);
+      return await res.json();
+    }
+
+    async function sha256Hex(text) {
+      const bytes = new TextEncoder().encode(text);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    }
+
+    function getSession() {
+      try {
+        const raw = localStorage.getItem(TOKEN_KEY);
+        if (!raw) return null;
+        const session = JSON.parse(raw);
+        if (!session || !session.exp || session.exp < Date.now()) {
+          localStorage.removeItem(TOKEN_KEY);
+          return null;
+        }
+        return session;
+      } catch (e) {
+        localStorage.removeItem(TOKEN_KEY);
+        return null;
+      }
+    }
+
+    function saveSession(hash) {
+      try {
+        localStorage.setItem(TOKEN_KEY, JSON.stringify({ h: hash, exp: Date.now() + SESSION_MS }));
+      } catch (e) {}
+    }
+
     function togglePassVis(inputId) {
       const input = document.getElementById(inputId);
       const icon = document.getElementById(inputId + '_eye');
+      if (!input) return;
       if (input.type === 'password') {
         input.type = 'text';
         if (icon) icon.className = 'fas fa-eye-slash';
@@ -613,28 +682,16 @@
       }
     }
 
+    // -------------------------------------------------------------
+    // AUTHENTICATION & PASSWORD MANAGEMENT
+    // -------------------------------------------------------------
     async function checkAuthOnLoad() {
-      const token = localStorage.getItem(TOKEN_KEY);
-      if (!token) {
+      if (!getSession()) {
         showLockScreen();
         return;
       }
-
-      try {
-        const res = await fetch('/api/admin/verify', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        const data = await res.json();
-        if (data.authenticated) {
-          hideLockScreen();
-          loadAdminData();
-        } else {
-          showLockScreen();
-        }
-      } catch (err) {
-        // Fallback: if server unreachable, keep locked
-        showLockScreen();
-      }
+      hideLockScreen();
+      loadAdminData();
     }
 
     function showLockScreen() {
@@ -657,33 +714,51 @@
 
     async function handleAdminLogin(e) {
       if (e) e.preventDefault();
-      const pass = document.getElementById('adminPasswordInput').value.trim();
+      const input = document.getElementById('adminPasswordInput');
+      const pass = input.value.trim();
       const errEl = document.getElementById('loginErrorMsg');
       errEl.style.display = 'none';
 
-      try {
-        const res = await fetch('/api/admin/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: pass })
-        });
-        const data = await res.json();
-
-        if (data.success) {
-          localStorage.setItem(TOKEN_KEY, data.token);
-          if (window.KramlatAudio) window.KramlatAudio.playSuccess();
-          if (window.KramlatUI) window.KramlatUI.toast('تم تسجيل الدخول بنجاح! مرحباً بك يا قائد المجرة 👑✨');
-          hideLockScreen();
-          loadAdminData();
-        } else {
-          if (window.KramlatAudio) window.KramlatAudio.playError();
-          errEl.innerText = data.error || 'كلمة السر غير صحيحة!';
-          errEl.style.display = 'block';
-        }
-      } catch (err) {
-        errEl.innerText = 'حدث خطأ في الاتصال بالخادم. يرجى المحاولة ثانية.';
+      if (!pass) {
+        errEl.innerText = 'يرجى إدخال كلمة السر';
         errEl.style.display = 'block';
+        return;
       }
+
+      let storedHash = null;
+      let dbReachable = true;
+      try {
+        const stored = await rtdbGet(AUTH_PATH);
+        storedHash = (typeof stored === 'string' && stored) ? stored : null;
+      } catch (err) {
+        dbReachable = false;
+      }
+
+      const inputHash = await sha256Hex(pass);
+      let ok = false;
+
+      if (storedHash) {
+        ok = (inputHash === storedHash);
+      } else {
+        // أول دخول: كلمة السر الافتراضية القديمة، وبعدها بنحفظ الهاش في القاعدة
+        ok = (pass === LEGACY_DEFAULT_PASSWORD);
+        if (ok && dbReachable) {
+          try { await rtdbPut(AUTH_PATH, inputHash); } catch (err) {}
+        }
+      }
+
+      if (!ok) {
+        if (window.KramlatAudio) window.KramlatAudio.playError();
+        errEl.innerText = dbReachable ? 'كلمة السر غير صحيحة! يرجى المحاولة مرة أخرى.' : 'تعذر الاتصال بقاعدة البيانات، ولا توجد كلمة سر محفوظة في هذا الجهاز.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      saveSession(storedHash || inputHash);
+      if (window.KramlatAudio) window.KramlatAudio.playSuccess();
+      if (window.KramlatUI) window.KramlatUI.toast('تم تسجيل الدخول بنجاح! مرحباً بك يا قائد المجرة 👑✨');
+      hideLockScreen();
+      loadAdminData();
     }
 
     async function handlePasswordChange(e) {
@@ -691,7 +766,6 @@
       const currentPassword = document.getElementById('currentPasswordInput').value.trim();
       const newPassword = document.getElementById('newPasswordInput').value.trim();
       const confirmPassword = document.getElementById('confirmPasswordInput').value.trim();
-      const token = localStorage.getItem(TOKEN_KEY);
 
       if (newPassword !== confirmPassword) {
         if (window.KramlatUI) window.KramlatUI.toast('كلمتا السر الجديدتان غير متطابقتين! ⚠️');
@@ -703,52 +777,69 @@
         return;
       }
 
+      let storedHash = null;
       try {
-        const res = await fetch('/api/admin/change-password', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify({ currentPassword, newPassword })
-        });
-        const data = await res.json();
-
-        if (data.success) {
-          if (window.KramlatAudio) window.KramlatAudio.playSuccess();
-          if (window.KramlatUI) window.KramlatUI.toast(data.message || 'تم تحديث كلمة السر وحفظها في قاعدة البيانات بنجاح! 🔐✨');
-          document.getElementById('currentPasswordInput').value = '';
-          document.getElementById('newPasswordInput').value = '';
-          document.getElementById('confirmPasswordInput').value = '';
-        } else {
-          if (window.KramlatAudio) window.KramlatAudio.playError();
-          if (window.KramlatUI) window.KramlatUI.toast(data.error || 'فشل تحديث كلمة السر!');
-        }
+        const stored = await rtdbGet(AUTH_PATH);
+        storedHash = (typeof stored === 'string' && stored) ? stored : null;
       } catch (err) {
-        if (window.KramlatUI) window.KramlatUI.toast('خطأ في الاتصال بقاعدة البيانات!');
+        if (window.KramlatAudio) window.KramlatAudio.playError();
+        if (window.KramlatUI) window.KramlatUI.toast('تعذر الاتصال بقاعدة البيانات! لم يتم تغيير كلمة السر.');
+        return;
       }
+
+      const currentHash = await sha256Hex(currentPassword);
+      const currentOk = storedHash ? (currentHash === storedHash) : (currentPassword === LEGACY_DEFAULT_PASSWORD);
+
+      if (!currentOk) {
+        if (window.KramlatAudio) window.KramlatAudio.playError();
+        if (window.KramlatUI) window.KramlatUI.toast('كلمة السر الحالية غير صحيحة!');
+        return;
+      }
+
+      const newHash = await sha256Hex(newPassword);
+      try {
+        await rtdbPut(AUTH_PATH, newHash);
+      } catch (err) {
+        if (window.KramlatAudio) window.KramlatAudio.playError();
+        if (window.KramlatUI) window.KramlatUI.toast('فشل حفظ كلمة السر الجديدة في قاعدة البيانات!');
+        return;
+      }
+
+      saveSession(newHash);
+      if (window.KramlatAudio) window.KramlatAudio.playSuccess();
+      if (window.KramlatUI) window.KramlatUI.toast('تم تحديث كلمة السر وحفظها في قاعدة البيانات بنجاح! 🔐✨');
+      document.getElementById('currentPasswordInput').value = '';
+      document.getElementById('newPasswordInput').value = '';
+      document.getElementById('confirmPasswordInput').value = '';
     }
 
-    async function logoutAdmin() {
-      const token = localStorage.getItem(TOKEN_KEY);
-      if (token) {
-        try {
-          await fetch('/api/admin/logout', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` }
-          });
-        } catch(e) {}
-      }
+    function logoutAdmin() {
       localStorage.removeItem(TOKEN_KEY);
       if (window.KramlatUI) window.KramlatUI.toast('تم قفل لوحة التحكم وتسجيل الخروج بنجاح 🚪');
       showLockScreen();
     }
 
     // -------------------------------------------------------------
-    // LOAD & SAVE SETTINGS
+    // LOAD & SAVE SETTINGS (Firebase RTDB: admin_control)
     // -------------------------------------------------------------
-    function loadAdminData() {
-      const state = window.KramlatState ? window.KramlatState.get() : {};
+    async function loadAdminData() {
+      const cached = window.KramlatState ? window.KramlatState.get() : {};
+      let live = null;
+
+      try {
+        live = await rtdbGet(STATE_PATH);
+      } catch (err) {
+        live = null;
+      }
+
+      const state = Object.assign({}, cached, live || {});
+      liveAd = (live && live.ad) ? live.ad : ((cached && cached.ad) ? cached.ad : null);
+
+      if (live) {
+        try { localStorage.setItem('kramlat_admin_cache', JSON.stringify(state)); } catch (e) {}
+      } else if (window.KramlatUI) {
+        window.KramlatUI.toast('تعذر تحميل الإعدادات الحية من قاعدة البيانات — يتم عرض آخر نسخة محفوظة.', 'fa-solid fa-triangle-exclamation');
+      }
 
       if (state.counterText) {
         document.getElementById('counterTargetText').value = state.counterText;
@@ -784,7 +875,16 @@
         document.getElementById('adVisibleToggle').checked = state.ad.visible !== false;
         if (state.ad.title) document.getElementById('adTitleInput').value = state.ad.title;
         if (state.ad.text) document.getElementById('adTextInput').value = state.ad.text;
-        if (state.ad.image) document.getElementById('adImageUrlInput').value = state.ad.image;
+
+        currentAdImage = state.ad.image || '';
+        const imgInput = document.getElementById('adImageUrlInput');
+        if (currentAdImage.indexOf('data:') === 0) {
+          // صورة مرفوعة ومحفوظة داخل القاعدة نفسها (base64) — منعرضهاش في الخانة
+          imgInput.value = '';
+          imgInput.placeholder = 'صورة البانر الحالية محفوظة في قاعدة البيانات — سيب الخانة فاضية لو مش عايز تغيرها';
+        } else {
+          imgInput.value = currentAdImage;
+        }
       }
 
       if (state.competition) {
@@ -802,12 +902,13 @@
     function renderHeroes() {
       const container = document.getElementById('hallOfFameList');
       container.innerHTML = Object.keys(currentHeroes).map(key => {
-        const h = currentHeroes[key];
+        const h = currentHeroes[key] || {};
+        const heroTitle = h.title || 'بطل أسطوري';
         return `
           <div class="k-hero-badge">
             <div>
-              <b style="color:#fff">${h.name}</b>
-              <span style="color:var(--k-text-muted); font-size:0.85rem; margin-right:8px">(${h.title})</span>
+              <b style="color:#fff">${h.name || 'بدون اسم'}</b>
+              <span style="color:var(--k-text-muted); font-size:0.85rem; margin-right:8px">(${heroTitle})</span>
             </div>
             <button type="button" class="k-btn k-btn-sm" style="padding:4px 10px; background:rgba(255,0,0,0.2); color:#ff6b6b; box-shadow:none" onclick="removeHero('${key}')">
               <i class="fas fa-trash"></i>
@@ -825,7 +926,7 @@
         return;
       }
       const newKey = 'hero_' + Date.now();
-      currentHeroes[newKey] = { name, title };
+      currentHeroes[newKey] = { name: name, title: title };
       document.getElementById('newHeroName').value = '';
       document.getElementById('newHeroTitle').value = '';
       renderHeroes();
@@ -838,50 +939,62 @@
       if (window.KramlatAudio) window.KramlatAudio.playClick();
     }
 
-    function saveAllSettings() {
-      if (window.KramlatAudio) window.KramlatAudio.playSuccess();
-
+    async function saveAllSettings() {
       const existing = window.KramlatState ? window.KramlatState.get() : {};
+      const imageInput = document.getElementById('adImageUrlInput').value.trim();
+      const adTitle = document.getElementById('adTitleInput').value.trim();
 
-      const updated = Object.assign({}, existing, {
-        counterText: document.getElementById('counterTargetText').value.trim() || "عيد سعيد",
+      const adPayload = Object.assign({}, liveAd || existing.ad || {}, {
+        visible: document.getElementById('adVisibleToggle').checked,
+        image: imageInput || currentAdImage,
+        text: document.getElementById('adTextInput').value.trim()
+      });
+      if (adTitle) adPayload.title = adTitle;
+
+      const updated = {
+        counterText: document.getElementById('counterTargetText').value.trim() || 'عيد سعيد',
         activeChallenge: document.getElementById('activeChallengeSelect').value,
         challenges: {
-          code_breaker: Object.assign({}, existing.challenges?.code_breaker, {
+          code_breaker: Object.assign({}, existing.challenges && existing.challenges.code_breaker, {
             enabled: document.getElementById('toggle_code_breaker').checked
           }),
-          crazy_button: Object.assign({}, existing.challenges?.crazy_button, {
+          crazy_button: Object.assign({}, existing.challenges && existing.challenges.crazy_button, {
             enabled: document.getElementById('toggle_crazy_button').checked,
-            secretCode: document.getElementById('secretCodeCrazy').value.trim() || "7"
+            secretCode: document.getElementById('secretCodeCrazy').value.trim() || '7'
           }),
-          candy_reflex: Object.assign({}, existing.challenges?.candy_reflex, {
+          candy_reflex: Object.assign({}, existing.challenges && existing.challenges.candy_reflex, {
             enabled: document.getElementById('toggle_candy_reflex').checked
           }),
-          trivia_quest: Object.assign({}, existing.challenges?.trivia_quest, {
+          trivia_quest: Object.assign({}, existing.challenges && existing.challenges.trivia_quest, {
             enabled: document.getElementById('toggle_trivia_quest').checked
           }),
-          anagram_quest: Object.assign({}, existing.challenges?.anagram_quest, {
+          anagram_quest: Object.assign({}, existing.challenges && existing.challenges.anagram_quest, {
             enabled: document.getElementById('toggle_anagram_quest').checked
           })
         },
-        ad: {
-          visible: document.getElementById('adVisibleToggle').checked,
-          image: document.getElementById('adImageUrlInput').value.trim(),
-          text: document.getElementById('adTextInput').value.trim(),
-          link: "competitions.html"
-        },
+        ad: adPayload,
         competition: {
           status: document.getElementById('compStatusSelect').value,
           title: document.getElementById('compTitleInput').value.trim(),
           whatsappGroup: document.getElementById('compWhatsappInput').value.trim()
         },
         hall_of_fame: currentHeroes
-      });
+      };
 
-      if (window.KramlatState) {
-        window.KramlatState.save(updated);
+      try {
+        await rtdbPatch(STATE_PATH, updated);
+      } catch (err) {
+        if (window.KramlatAudio) window.KramlatAudio.playError();
+        if (window.KramlatUI) window.KramlatUI.toast('فشل الحفظ في قاعدة البيانات! التغييرات لم تصل للمجرة.', 'fa-solid fa-circle-exclamation');
+        return;
       }
 
+      const merged = Object.assign({}, existing, updated);
+      if (window.KramlatState) {
+        try { localStorage.setItem('kramlat_admin_cache', JSON.stringify(merged)); } catch (e) {}
+      }
+
+      if (window.KramlatAudio) window.KramlatAudio.playSuccess();
       if (window.KramlatUI) {
         window.KramlatUI.toast('تم حفظ جميع التحديثات بنجاح وإطلاقها للمجرة! 🚀✨', 'fa-solid fa-check-double');
         window.KramlatUI.confetti();
