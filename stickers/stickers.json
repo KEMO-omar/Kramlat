@@ -3,48 +3,48 @@
     "title": "استيكر ١",
     "note": "١٨ ثانية بصوت",
     "file": "sticker-01.webp",
-    "audio": {
-      "m4a": "card-01.m4a"
-    }
+    "video": "card-01.mp4"
   },
   {
     "title": "استيكر ٢",
     "note": "١١ ثانية بصوت",
     "file": "sticker-02.webp",
-    "audio": {
-      "m4a": "card-02.m4a"
-    }
+    "video": "card-02.mp4"
   },
   {
     "title": "استيكر ٣",
     "note": "١١.٨ ثانية بصوت",
     "file": "sticker-03.webp",
-    "audio": {
-      "m4a": "card-03.m4a"
-    }
+    "video": "card-03.mp4"
   },
   {
     "title": "استيكر ٤",
     "note": "١.٧ ثانية بصوت",
     "file": "sticker-04.webp",
-    "audio": {
-      "m4a": "card-04.m4a"
-    }
+    "video": "card-04.mp4"
   },
   {
     "title": "استيكر ٥",
     "note": "٢.٩ ثانية بصوت",
     "file": "sticker-05.webp",
-    "audio": {
-      "m4a": "card-05.m4a"
-    }
+    "video": "card-05.mp4"
   },
   {
     "title": "استيكر ٦",
     "note": "١٠.٣ ثانية بصوت",
     "file": "sticker-06.webp",
-    "audio": {
-      "m4a": "card-06.m4a"
-    }
+    "video": "card-06.mp4"
+  },
+  {
+    "title": "استيكر ٧",
+    "note": "١٤.٤ ثانية بصوت",
+    "file": "sticker-07.webp",
+    "video": "card-07.mp4"
+  },
+  {
+    "title": "استيكر ٨",
+    "note": "٢٠ ثانية بصوت",
+    "file": "sticker-08.webp",
+    "video": "card-08.mp4"
   }
 ]
