@@ -77,11 +77,22 @@
 
   <style>
     .ss-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px;margin-top:24px}
-    .ss-card{background:var(--k-bg-card);border:1px solid var(--k-border);border-radius:var(--k-radius-xl);padding:18px;text-align:center}
-    .ss-thumb{width:100%;aspect-ratio:1;border-radius:16px;background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;font-size:3rem;overflow:hidden;margin-bottom:12px}
+    .ss-card{background:var(--k-bg-card);border:1px solid var(--k-border);border-radius:var(--k-radius-xl);padding:18px;text-align:center;display:flex;flex-direction:column;transition:border-color .25s,box-shadow .25s,transform .25s}
+    .ss-card:hover{border-color:var(--k-border-focus);box-shadow:0 15px 35px rgba(0,240,255,.12);transform:translateY(-3px)}
+    .ss-thumb{position:relative;width:100%;aspect-ratio:1;border-radius:16px;background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;font-size:3rem;overflow:hidden;margin-bottom:12px}
     .ss-thumb img{width:100%;height:100%;object-fit:contain}
     .ss-card h3{font-size:1.05rem;font-weight:800;margin-bottom:4px}
-    .ss-card p{color:var(--k-text-muted);font-size:.85rem}
+    .ss-card p{color:var(--k-text-muted);font-size:.8rem;line-height:1.6;flex:1}
+    .ss-card .k-btn{display:inline-flex;margin-top:12px}
+    .ss-empty{grid-column:1/-1;text-align:center;color:var(--k-text-muted);padding:36px 18px;border:1px dashed var(--k-border);border-radius:var(--k-radius-xl);line-height:2}
+    .ss-cta{display:flex;justify-content:center;margin-top:32px}
+    @media (max-width:640px){
+      .ss-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}
+      .ss-card{padding:12px}
+      .ss-card h3{font-size:.95rem}
+      .ss-card p{font-size:.72rem}
+      .ss-card .k-btn{font-size:.78rem;padding:8px 10px}
+    }
     .ss-steps{margin:18px 0;padding:0 22px;color:var(--k-text-muted);line-height:2}
   </style>
 </head>
@@ -134,6 +145,9 @@
     <section style="margin-top:40px">
       <div class="k-section-header"><h2>أحدث الاستيكرات 🆕</h2></div>
       <div class="ss-grid" id="ssGrid"></div>
+      <div class="ss-cta">
+        <a href="https://whatsapp.com/channel/0029VbAqgz23WHTOe8lXeM1N" target="_blank" rel="noopener" class="k-btn"><i class="fab fa-whatsapp"></i><span>ادخل قناة كرملات ووصلها من هناك</span></a>
+      </div>
     </section>
     <section style="margin-top:50px">
       <div class="k-section-header"><h2>إزاي تستخدمها؟ 🤔</h2></div>
@@ -145,19 +159,41 @@
     </section>
   </main>
   <script>
-    fetch('stickers/stickers.json').then(r=>r.json()).then(list=>{
-      const g=document.getElementById('ssGrid');
-      list.slice().reverse().forEach(s=>{
-        const c=document.createElement('div');c.className='ss-card';
-        const t=document.createElement('div');t.className='ss-thumb';
-        if(s.file){const i=document.createElement('img');i.src='stickers/'+s.file;i.alt=s.title;t.appendChild(i);}else{t.textContent='🔊';}
-        const h=document.createElement('h3');h.textContent=s.title;
-        const p=document.createElement('p');p.textContent=s.note||s.date||'';
-        c.append(t,h,p);
-        if(s.file){const a=document.createElement('a');a.href='stickers/'+s.file;a.download='';a.className='k-btn k-btn-secondary k-btn-sm';a.style.marginTop='10px';a.textContent='تحميل';c.appendChild(a);}
-        g.appendChild(c);
+    (function(){
+      var grid = document.getElementById('ssGrid');
+
+      function buildCard(s){
+        var card = document.createElement('div'); card.className = 'ss-card';
+        var thumb = document.createElement('div'); thumb.className = 'ss-thumb';
+        if(s.file){
+          var img = document.createElement('img');
+          img.src = 'stickers/' + s.file; img.alt = s.title; img.loading = 'lazy';
+          thumb.appendChild(img);
+        } else { thumb.textContent = '🔊'; }
+        var h = document.createElement('h3'); h.textContent = s.title;
+        var p = document.createElement('p'); p.textContent = s.note || 'صوته بيشتغل في واتساب من قناة كرملات';
+        card.append(thumb, h, p);
+        if(s.file){
+          var a = document.createElement('a');
+          a.href = 'stickers/' + s.file; a.download = ''; a.className = 'k-btn k-btn-secondary k-btn-sm';
+          a.textContent = 'تحميل الاستيكر'; card.appendChild(a);
+        }
+        return card;
+      }
+
+      fetch('stickers/stickers.json').then(function(r){ return r.json(); }).then(function(list){
+        if(!list || !list.length){
+          var e = document.createElement('div'); e.className = 'ss-empty';
+          e.textContent = 'لسه مفيش استيكرات هنا، أول ما ينزل استيكر جديد هتلاقيه في المكان ده.';
+          grid.appendChild(e); return;
+        }
+        list.forEach(function(s){ grid.appendChild(buildCard(s)); });
+      }).catch(function(){
+        var e = document.createElement('div'); e.className = 'ss-empty';
+        e.textContent = 'مش قادر أحمّل الاستيكرات دلوقتي، جرب تعمل تحديث للصفحة.';
+        grid.appendChild(e);
       });
-    });
+    })();
   </script>
   </main>
 
