@@ -81,6 +81,8 @@
     .ss-card:hover{border-color:var(--k-border-focus);box-shadow:0 15px 35px rgba(0,240,255,.12);transform:translateY(-3px)}
     .ss-thumb{position:relative;width:100%;aspect-ratio:1;border-radius:16px;background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;font-size:3rem;overflow:hidden;margin-bottom:12px}
     .ss-thumb img{width:100%;height:100%;object-fit:contain}
+    .ss-thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none}
+    .ss-card.is-playing .ss-thumb video{display:block}
     .ss-card h3{font-size:1.05rem;font-weight:800;margin-bottom:4px}
     .ss-card p{color:var(--k-text-muted);font-size:.8rem;line-height:1.6;flex:1}
     .ss-card .k-btn{display:inline-flex;margin-top:12px}
@@ -160,7 +162,7 @@
     </div>
     <section style="margin-top:40px">
       <div class="k-section-header"><h2>أحدث الاستيكرات 🆕</h2></div>
-      <div class="ss-hint"><i class="fa-solid fa-volume-high"></i><span>دوس على أي استيكر تسمع صوته، ودوس عليه تاني توقفه. واحد بس بيشتغل في نفس الوقت.</span></div>
+      <div class="ss-hint"><i class="fa-solid fa-volume-high"></i><span>دوس على أي استيكر تشوفه وتسمع صوته، ودوس عليه تاني توقفه. واحد بس بيشتغل في نفس الوقت.</span></div>
       <div class="ss-grid" id="ssGrid"></div>
       <div class="ss-cta">
         <a href="https://whatsapp.com/channel/0029VbAqgz23WHTOe8lXeM1N" target="_blank" rel="noopener" class="k-btn"><i class="fab fa-whatsapp"></i><span>ادخل قناة كرملات ووصلها من هناك</span></a>
@@ -180,11 +182,16 @@
       var grid = document.getElementById('ssGrid');
       var current = null;
 
+      function stopCard(card, thumb, media){
+        if(media){ media.pause(); try{ media.currentTime = 0; }catch(e){} }
+        card.classList.remove('is-playing');
+        thumb.setAttribute('aria-pressed','false');
+        if(current && current.card === card){ current = null; }
+      }
+
       function stopCurrent(){
         if(current){
-          current.audio.pause();
-          current.card.classList.remove('is-playing');
-          current.thumb.setAttribute('aria-pressed','false');
+          stopCard(current.card, current.thumb, current.media);
           current = null;
         }
       }
@@ -193,9 +200,9 @@
       function buildCard(s){
         var card = document.createElement('div'); card.className = 'ss-card';
         var wrap = document.createElement('div'); wrap.className = 'ss-thumb-wrap';
-        var hasAudio = !!(s.audio && (s.audio.m4a || s.audio.ogg));
+        var hasVideo = !!s.video;
         var thumb;
-        if(hasAudio){
+        if(hasVideo){
           card.className += ' ss-playable';
           thumb = document.createElement('button');
           thumb.type = 'button';
@@ -211,8 +218,8 @@
           thumb.appendChild(img);
         } else { thumb.textContent = '🔊'; }
 
-        var audio = null;
-        if(hasAudio){
+        var vid = null;
+        if(hasVideo){
           var badge = document.createElement('span'); badge.className = 'ss-sound';
           var bars = document.createElement('span'); bars.className = 'ss-bars';
           for(var b=0;b<4;b++){ bars.appendChild(document.createElement('i')); }
@@ -221,29 +228,32 @@
           badge.appendChild(lbl);
           thumb.appendChild(badge);
 
-          audio = document.createElement('audio');
-          audio.preload = 'none';
-          if(s.audio.m4a){ var s1 = document.createElement('source'); s1.src = 'stickers/audio/' + s.audio.m4a; s1.type = 'audio/mp4'; audio.appendChild(s1); }
-          if(s.audio.ogg){ var s2 = document.createElement('source'); s2.src = 'stickers/audio/' + s.audio.ogg; s2.type = 'audio/ogg'; audio.appendChild(s2); }
+          vid = document.createElement('video');
+          vid.src = 'stickers/video/' + s.video;
+          vid.preload = 'none';
+          vid.loop = true;
+          vid.playsInline = true;
+          vid.muted = false;
+          vid.setAttribute('playsinline', '');
+          vid.setAttribute('webkit-playsinline', '');
+          vid.setAttribute('disablepictureinpicture', '');
+          thumb.appendChild(vid);
 
           thumb.addEventListener('click', function(){
             if(current && current.card === card){ stopCurrent(); return; }
             stopCurrent();
-            audio.currentTime = 0;
-            var pr = audio.play();
-            if(pr && pr.catch){ pr.catch(function(){ card.classList.remove('is-playing'); thumb.setAttribute('aria-pressed','false'); }); }
             card.classList.add('is-playing');
             thumb.setAttribute('aria-pressed','true');
-            current = {card: card, audio: audio, thumb: thumb};
+            current = {card: card, media: vid, thumb: thumb};
+            var pr = vid.play();
+            if(pr && pr.catch){ pr.catch(function(){ stopCard(card, thumb, vid); }); }
           });
-          audio.addEventListener('ended', function(){ if(current && current.card === card){ stopCurrent(); } });
         }
 
         wrap.appendChild(thumb);
         var h = document.createElement('h3'); h.textContent = s.title;
-        var p = document.createElement('p'); p.textContent = s.note || (hasAudio ? 'دوس تسمع صوته' : 'صوته بيشتغل في واتساب من قناة كرملات');
+        var p = document.createElement('p'); p.textContent = s.note || (hasVideo ? 'دوس تشوفه وتسمع صوته' : 'استيكر من قناة كرملات');
         card.append(wrap, h, p);
-        if(audio){ card.appendChild(audio); }
         if(s.file){
           var a = document.createElement('a');
           a.href = 'stickers/' + s.file; a.download = ''; a.className = 'k-btn k-btn-secondary k-btn-sm';
@@ -252,18 +262,34 @@
         return card;
       }
 
-      fetch('stickers/stickers.json').then(function(r){ return r.json(); }).then(function(list){
-        if(!list || !list.length){
-          var e = document.createElement('div'); e.className = 'ss-empty';
-          e.textContent = 'لسه مفيش استيكرات هنا، أول ما ينزل استيكر جديد هتلاقيه في المكان ده.';
-          grid.appendChild(e); return;
-        }
+      // لو التحميل فشل لأي سبب، الصفحة تعرض الاستيكرات من غير صوت بدل ما تسيب مكانها فاضي.
+      var FALLBACK = [
+        {title:'استيكر ١', note:'استيكر من قناة كرملات', file:'sticker-01.webp'},
+        {title:'استيكر ٢', note:'استيكر من قناة كرملات', file:'sticker-02.webp'},
+        {title:'استيكر ٣', note:'استيكر من قناة كرملات', file:'sticker-03.webp'},
+        {title:'استيكر ٤', note:'استيكر من قناة كرملات', file:'sticker-04.webp'},
+        {title:'استيكر ٥', note:'استيكر من قناة كرملات', file:'sticker-05.webp'},
+        {title:'استيكر ٦', note:'استيكر من قناة كرملات', file:'sticker-06.webp'},
+        {title:'استيكر ٧', note:'استيكر من قناة كرملات', file:'sticker-07.webp'},
+        {title:'استيكر ٨', note:'استيكر من قناة كرملات', file:'sticker-08.webp'}
+      ];
+
+      function renderList(list){
         list.forEach(function(s){ grid.appendChild(buildCard(s)); });
-      }).catch(function(){
-        var e = document.createElement('div'); e.className = 'ss-empty';
-        e.textContent = 'مش قادر أحمّل الاستيكرات دلوقتي، جرب تعمل تحديث للصفحة.';
-        grid.appendChild(e);
-      });
+      }
+
+      function renderFallback(){
+        if(grid.children.length){ return; }
+        renderList(FALLBACK);
+      }
+
+      fetch('stickers/stickers.json?v=' + Date.now(), {cache:'no-store'})
+        .then(function(r){ if(!r.ok){ throw new Error('bad status ' + r.status); } return r.json(); })
+        .then(function(list){
+          if(!list || !list.length){ renderFallback(); return; }
+          renderList(list);
+        })
+        .catch(function(){ renderFallback(); });
     })();
   </script>
   </main>
