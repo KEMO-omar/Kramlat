@@ -85,6 +85,22 @@
     .ss-card p{color:var(--k-text-muted);font-size:.8rem;line-height:1.6;flex:1}
     .ss-card .k-btn{display:inline-flex;margin-top:12px}
     .ss-empty{grid-column:1/-1;text-align:center;color:var(--k-text-muted);padding:36px 18px;border:1px dashed var(--k-border);border-radius:var(--k-radius-xl);line-height:2}
+    .ss-hint{display:flex;align-items:center;gap:10px;background:rgba(0,240,255,.06);border:1px solid rgba(0,240,255,.25);border-radius:var(--k-radius-md);padding:12px 16px;margin-top:16px;color:var(--k-text-muted);font-size:.92rem;line-height:1.7}
+    .ss-hint i{color:var(--k-secondary);font-size:1.1rem}
+    .ss-card.is-playing{border-color:var(--k-secondary);box-shadow:var(--k-glow-secondary)}
+    .ss-thumb-wrap{position:relative;margin-bottom:12px}
+    .ss-card .ss-thumb{margin-bottom:0}
+    .ss-playable .ss-thumb{cursor:pointer;border:0;padding:0;font-family:inherit;color:inherit;transition:background .25s}
+    .ss-playable .ss-thumb:hover{background:rgba(0,240,255,.08)}
+    .ss-sound{position:absolute;inset-inline-start:8px;bottom:8px;display:inline-flex;align-items:center;gap:5px;background:rgba(4,1,18,.72);border:1px solid var(--k-border);border-radius:999px;padding:3px 10px;font-size:.78rem;font-weight:700;color:var(--k-secondary);backdrop-filter:blur(6px)}
+    .ss-card.is-playing .ss-sound{color:var(--k-bg);background:var(--k-secondary);border-color:var(--k-secondary)}
+    .ss-bars{display:inline-flex;align-items:flex-end;gap:2px;height:11px}
+    .ss-bars i{display:block;width:2px;background:currentColor;border-radius:2px;height:4px}
+    .ss-card.is-playing .ss-bars i{animation:ssBar .9s ease-in-out infinite}
+    .ss-card.is-playing .ss-bars i:nth-child(2){animation-delay:.15s}
+    .ss-card.is-playing .ss-bars i:nth-child(3){animation-delay:.3s}
+    .ss-card.is-playing .ss-bars i:nth-child(4){animation-delay:.45s}
+    @keyframes ssBar{0%,100%{height:4px}50%{height:11px}}
     .ss-cta{display:flex;justify-content:center;margin-top:32px}
     @media (max-width:640px){
       .ss-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}
@@ -144,6 +160,7 @@
     </div>
     <section style="margin-top:40px">
       <div class="k-section-header"><h2>أحدث الاستيكرات 🆕</h2></div>
+      <div class="ss-hint"><i class="fa-solid fa-volume-high"></i><span>دوس على أي استيكر تسمع صوته، ودوس عليه تاني توقفه. واحد بس بيشتغل في نفس الوقت.</span></div>
       <div class="ss-grid" id="ssGrid"></div>
       <div class="ss-cta">
         <a href="https://whatsapp.com/channel/0029VbAqgz23WHTOe8lXeM1N" target="_blank" rel="noopener" class="k-btn"><i class="fab fa-whatsapp"></i><span>ادخل قناة كرملات ووصلها من هناك</span></a>
@@ -161,18 +178,72 @@
   <script>
     (function(){
       var grid = document.getElementById('ssGrid');
+      var current = null;
+
+      function stopCurrent(){
+        if(current){
+          current.audio.pause();
+          current.card.classList.remove('is-playing');
+          current.thumb.setAttribute('aria-pressed','false');
+          current = null;
+        }
+      }
+      window.KramlatSound = {stop: stopCurrent};
 
       function buildCard(s){
         var card = document.createElement('div'); card.className = 'ss-card';
-        var thumb = document.createElement('div'); thumb.className = 'ss-thumb';
+        var wrap = document.createElement('div'); wrap.className = 'ss-thumb-wrap';
+        var hasAudio = !!(s.audio && (s.audio.m4a || s.audio.ogg));
+        var thumb;
+        if(hasAudio){
+          card.className += ' ss-playable';
+          thumb = document.createElement('button');
+          thumb.type = 'button';
+          thumb.setAttribute('aria-label', 'شغّل صوت ' + s.title);
+          thumb.setAttribute('aria-pressed', 'false');
+        } else {
+          thumb = document.createElement('div');
+        }
+        thumb.className = 'ss-thumb';
         if(s.file){
           var img = document.createElement('img');
           img.src = 'stickers/' + s.file; img.alt = s.title; img.loading = 'lazy';
           thumb.appendChild(img);
         } else { thumb.textContent = '🔊'; }
+
+        var audio = null;
+        if(hasAudio){
+          var badge = document.createElement('span'); badge.className = 'ss-sound';
+          var bars = document.createElement('span'); bars.className = 'ss-bars';
+          for(var b=0;b<4;b++){ bars.appendChild(document.createElement('i')); }
+          badge.appendChild(bars);
+          var lbl = document.createElement('span'); lbl.textContent = 'صوت';
+          badge.appendChild(lbl);
+          thumb.appendChild(badge);
+
+          audio = document.createElement('audio');
+          audio.preload = 'none';
+          if(s.audio.m4a){ var s1 = document.createElement('source'); s1.src = 'stickers/audio/' + s.audio.m4a; s1.type = 'audio/mp4'; audio.appendChild(s1); }
+          if(s.audio.ogg){ var s2 = document.createElement('source'); s2.src = 'stickers/audio/' + s.audio.ogg; s2.type = 'audio/ogg'; audio.appendChild(s2); }
+
+          thumb.addEventListener('click', function(){
+            if(current && current.card === card){ stopCurrent(); return; }
+            stopCurrent();
+            audio.currentTime = 0;
+            var pr = audio.play();
+            if(pr && pr.catch){ pr.catch(function(){ card.classList.remove('is-playing'); thumb.setAttribute('aria-pressed','false'); }); }
+            card.classList.add('is-playing');
+            thumb.setAttribute('aria-pressed','true');
+            current = {card: card, audio: audio, thumb: thumb};
+          });
+          audio.addEventListener('ended', function(){ if(current && current.card === card){ stopCurrent(); } });
+        }
+
+        wrap.appendChild(thumb);
         var h = document.createElement('h3'); h.textContent = s.title;
-        var p = document.createElement('p'); p.textContent = s.note || 'صوته بيشتغل في واتساب من قناة كرملات';
-        card.append(thumb, h, p);
+        var p = document.createElement('p'); p.textContent = s.note || (hasAudio ? 'دوس تسمع صوته' : 'صوته بيشتغل في واتساب من قناة كرملات');
+        card.append(wrap, h, p);
+        if(audio){ card.appendChild(audio); }
         if(s.file){
           var a = document.createElement('a');
           a.href = 'stickers/' + s.file; a.download = ''; a.className = 'k-btn k-btn-secondary k-btn-sm';
