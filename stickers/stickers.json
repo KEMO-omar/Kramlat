@@ -1,32 +1,50 @@
 [
   {
     "title": "استيكر ١",
-    "note": "استيكر من قناة كرملات",
-    "file": "sticker-01.webp"
+    "note": "١٨ ثانية بصوت",
+    "file": "sticker-01.webp",
+    "audio": {
+      "m4a": "card-01.m4a"
+    }
   },
   {
     "title": "استيكر ٢",
-    "note": "صوته بيشتغل في واتساب من قناة كرملات",
-    "file": "sticker-02.webp"
+    "note": "١١ ثانية بصوت",
+    "file": "sticker-02.webp",
+    "audio": {
+      "m4a": "card-02.m4a"
+    }
   },
   {
     "title": "استيكر ٣",
-    "note": "صوته بيشتغل في واتساب من قناة كرملات",
-    "file": "sticker-03.webp"
+    "note": "١١.٨ ثانية بصوت",
+    "file": "sticker-03.webp",
+    "audio": {
+      "m4a": "card-03.m4a"
+    }
   },
   {
     "title": "استيكر ٤",
-    "note": "صوته بيشتغل في واتساب من قناة كرملات",
-    "file": "sticker-04.webp"
+    "note": "١.٧ ثانية بصوت",
+    "file": "sticker-04.webp",
+    "audio": {
+      "m4a": "card-04.m4a"
+    }
   },
   {
     "title": "استيكر ٥",
-    "note": "صوته بيشتغل في واتساب من قناة كرملات",
-    "file": "sticker-05.webp"
+    "note": "٢.٩ ثانية بصوت",
+    "file": "sticker-05.webp",
+    "audio": {
+      "m4a": "card-05.m4a"
+    }
   },
   {
     "title": "استيكر ٦",
-    "note": "صوته بيشتغل في واتساب من قناة كرملات",
-    "file": "sticker-06.webp"
+    "note": "١٠.٣ ثانية بصوت",
+    "file": "sticker-06.webp",
+    "audio": {
+      "m4a": "card-06.m4a"
+    }
   }
 ]
